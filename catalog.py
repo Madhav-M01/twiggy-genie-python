@@ -17,6 +17,7 @@ CITIES = {
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
 ALLERGEN_ALIASES = {
     "peanuts": "peanut", "groundnut": "peanut", "groundnuts": "peanut", "moongfali": "peanut",
+    "ground nut": "peanut", "ground nuts": "peanut", "peanut oil": "peanut", "groundnut oil": "peanut",
     "tree nuts": "tree_nut", "tree nut": "tree_nut", "tree_nuts": "tree_nut",
     "cashew": "tree_nut", "cashews": "tree_nut", "almond": "tree_nut", "almonds": "tree_nut",
     "pistachio": "tree_nut", "walnut": "tree_nut", "eggs": "egg", "milk": "dairy",
@@ -31,14 +32,20 @@ def city_key(text):
     value = norm(text)
     return {"bangalore": "bengaluru", "new delhi": "delhi"}.get(value, value)
 
+def allergen_key(value):
+    name = re.sub(r"[\s_-]+", " ", norm(value))
+    return ALLERGEN_ALIASES.get(name, name)
+
+def allergen_keys(value):
+    key = allergen_key(value)
+    if key in ("nut", "nuts"):
+        return {"peanut", "tree_nut"}
+    if key == "seafood":
+        return {"fish", "shellfish"}
+    return {key}
+
 def allergen_match(avoid, ingredient):
-    avoid, ingredient = norm(avoid), norm(ingredient)
-    key = ALLERGEN_ALIASES.get(ingredient, ingredient)
-    if avoid in ("nut", "nuts"):
-        return key in ("peanut", "tree_nut")
-    if avoid == "seafood":
-        return key in ("fish", "shellfish", "seafood")
-    return ALLERGEN_ALIASES.get(avoid, avoid) == key
+    return bool(allergen_keys(avoid) & allergen_keys(ingredient))
 
 def permits(diet, dish):
     if diet == "jain":
@@ -103,7 +110,12 @@ class Catalog:
             self.menus[dish["restaurant_id"]].append(dish)
         self.cities = sorted({row["city"] for row in self.restaurants.values()})
         self.cuisines = sorted({row["cuisine"] for row in self.restaurants.values()}, key=len, reverse=True)
-        self.allergens = {norm(item) for row in self.dishes.values() for item in (row["allergens"] or [])}
+        self.allergens = {norm(item) for row in self.dishes.values()
+                          if isinstance(row["allergens"], list) for item in row["allergens"]}
+        self.tracked_allergens = set().union(*(allergen_keys(item) for item in self.allergens))
+
+    def untracked_allergens(self, allergens):
+        return [name for name in allergens if not allergen_keys(name) <= self.tracked_allergens]
 
     @staticmethod
     def read(folder, name):

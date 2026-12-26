@@ -189,11 +189,12 @@ class Commerce:
                 "That restaurant is unavailable in your delivery city.", 404)
         return row
 
-    @staticmethod
-    def conflict(profile, dish, constraints):
+    def conflict(self, profile, dish, constraints):
         if not permits(profile["diet"], dish) or ("diet" in constraints and not permits(constraints["diet"], dish)):
             return "DIET_CONFLICT"
         excluded = profile["allergens"] + constraints.get("exclude_allergens", [])
+        if self.catalog.untracked_allergens(excluded):
+            return "ALLERGEN_UNVERIFIED"
         ingredients = dish["allergens"]
         if excluded and (not isinstance(ingredients, list)
                          or any(allergen_match(avoid, ingredient) for avoid in excluded for ingredient in ingredients)):
@@ -284,6 +285,8 @@ class Commerce:
                 require(is_open(restaurant, self.clock()), "RESTAURANT_CLOSED", restaurant["name"] + " is closed.", 409)
                 conflict = self.conflict(user["profile"], dish, constraints)
                 if conflict:
+                    if conflict == "ALLERGEN_UNVERIFIED":
+                        raise Problem(conflict, "The catalogue cannot verify an allergen you asked to avoid.", 409)
                     reason = " conflicts with your diet." if conflict == "DIET_CONFLICT" else " cannot be cleared against your allergens."
                     raise Problem(conflict, dish["name"] + reason, 409)
             view = self.dish_view(user, dish, restaurant)
@@ -312,6 +315,10 @@ class Commerce:
             action, dish_id = args.get("action", "add"), args.get("dish_id")
             if action == "clear":
                 lines.clear()
+            elif action == "add_many":
+                require(args.get("items"), "MISSING_ARGUMENT", "Provide at least one dish to add.")
+                for item in args["items"]:
+                    self.add_portions(lines, item["dish_id"], item.get("quantity", 1))
             elif action == "remove":
                 require(dish_id in lines, "NOT_IN_CART", "That dish is not in your cart.", 404)
                 del lines[dish_id]
@@ -332,6 +339,12 @@ class Commerce:
             result = self.snapshot(user, revision, lines, constraints, action not in ("remove", "clear"))
             self.save_cart(user, revision, lines, constraints)
             return result
+
+    def add_portions(self, lines, dish_id, quantity):
+        require(dish_id in self.catalog.dishes, "DISH_NOT_FOUND", "That dish could not be found.", 404)
+        combined = lines.get(dish_id, 0) + quantity
+        require(1 <= combined <= 50, "QUANTITY_LIMIT", "Choose up to 50 portions of one dish.")
+        lines[dish_id] = combined
 
     def preview(self, user, args):
         with self.transaction():
@@ -363,7 +376,8 @@ class Commerce:
             result = self.snapshot(user, revision, lines, constraints, True)
             require(not result["requires_extra_confirmation"] or args.get("confirm_high_value") is True,
                     "HIGH_VALUE_CONFIRM_REQUIRED", "Ask again for approval of the total above ₹2,000.", 409)
-            require(not result["exceeds_default_budget"] or args.get("confirm_over_budget") is True or args.get("confirm_high_value") is True,
+            confirmed_high_value = result["requires_extra_confirmation"] and args.get("confirm_high_value") is True
+            require(not result["exceeds_default_budget"] or args.get("confirm_over_budget") is True or confirmed_high_value,
                     "OVER_DEFAULT_BUDGET_CONFIRM_REQUIRED", "Get approval for the total above the default budget.", 409)
             order_id, placed = str(uuid4()), self.clock()
             order = result | {"delivery_address": user["profile"]["address"], "city": user["profile"]["city"]}

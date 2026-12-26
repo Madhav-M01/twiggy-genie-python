@@ -66,8 +66,9 @@ register("search_restaurants", "search", "Find open restaurants and compatible d
 register("get_menu", "menu", "Read a restaurant menu filtered by user preferences. Closed restaurants can be browsed.",
          FILTERS | {"restaurant_id": text()}, {"restaurant_id": text(), "name": text(), "is_open": BOOL, "dishes": array(obj(DISH))},
          required=("restaurant_id",), read=True)
-register("add_to_cart", "edit", "Add or edit items. Action can add, set, remove, replace, or clear. Editing a cart does not order it.",
-         CONSTRAINTS | {"action": choice("add", "set", "remove", "replace", "clear"), "dish_id": text(),
+register("add_to_cart", "edit", "Add or edit items. Use add_many with items to add several dishes atomically. Cart edits do not place orders.",
+         CONSTRAINTS | {"action": choice("add", "add_many", "set", "remove", "replace", "clear"), "dish_id": text(),
+                        "items": array(obj({"dish_id": text(), "quantity": number(1, 50, True)}, ("dish_id",)), 8),
                         "replace_dish_id": text(), "quantity": number(1, 50, True), "expected_revision": number(0, 2**53 - 1, True)},
          CART, destructive=True)
 register("view_cart", "cart", "Read your cart, price and ETA.", {}, CART, read=True)
@@ -97,11 +98,16 @@ def validate(value, schema, name):
     elif kind in ("integer", "number"):
         valid = (type(value) is int if kind == "integer" else is_number(value))
         valid = valid and schema["minimum"] <= value <= schema["maximum"]
-    else:
+    elif kind == "array":
         valid = isinstance(value, list) and len(value) <= schema.get("maxItems", 40)
         if valid:
             for item in value:
                 validate(item, schema["items"], name)
+    else:
+        valid = isinstance(value, dict) and set(schema["required"]) <= value.keys() <= schema["properties"].keys()
+        if valid:
+            for key, item in value.items():
+                validate(item, schema["properties"][key], name + "." + key)
     require(valid, "INVALID_ARGUMENT", name + " has an invalid type or value.")
 
 def call_tool(commerce, user, name, arguments=None):
@@ -119,10 +125,18 @@ def call_tool(commerce, user, name, arguments=None):
         mapped[key] = value
     for key in inputs["required"]:
         require(key in mapped, "MISSING_ARGUMENT", key + " is required.")
-    if name == "add_to_cart" and mapped.get("action") != "clear":
-        require("dish_id" in mapped, "MISSING_ARGUMENT", "dish_id is required.")
-        if mapped.get("action") == "replace":
-            require("replace_dish_id" in mapped, "MISSING_ARGUMENT", "replace_dish_id is required.")
+    if name == "add_to_cart":
+        action = mapped.get("action", "add")
+        if action == "add_many":
+            require(mapped.get("items"), "MISSING_ARGUMENT", "items is required for add_many.")
+            require(not ({"dish_id", "quantity", "replace_dish_id"} & mapped.keys()), "INVALID_ARGUMENT",
+                    "Provide dish IDs and quantities inside items for add_many.")
+        else:
+            require("items" not in mapped, "INVALID_ARGUMENT", "Use add_many to supply items.")
+            if action != "clear":
+                require("dish_id" in mapped, "MISSING_ARGUMENT", "dish_id is required.")
+            if action == "replace":
+                require("replace_dish_id" in mapped, "MISSING_ARGUMENT", "replace_dish_id is required.")
     return getattr(commerce, handler)(user, mapped)
 
 def rpc_error(request_id, code, message, data=None):
