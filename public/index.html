@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#251537">
+  <title>Genie by Twiggy</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="top">
+    <a href="/" class="logo"><span class="mark" aria-hidden="true">✦</span><span>twiggy<span class="period">.</span></span></a>
+    <span class="vertical"></span><span class="product">Genie</span>
+    <div class="top-actions">
+      <button type="button" class="ghost" id="profile">Sign in</button>
+      <button type="button" class="ghost" id="logout" hidden>Sign out</button>
+    </div>
+  </header>
+  <main class="layout">
+    <section class="conversation" aria-label="Chat with Genie">
+      <div class="scroll" id="scroll">
+        <section id="welcome">
+          <div class="banner">
+            <div>
+              <h1>What are you<br>craving?</h1>
+              <p>Tell Genie what sounds good. Add a budget, delivery time, or anything to leave out.</p>
+            </div>
+            <div class="illustration" aria-hidden="true"><span>✦</span><span>✧</span><span>✦</span><div class="dish-art">♨</div></div>
+          </div>
+          <h2 class="starter-title">Try asking</h2>
+          <div class="starters">
+            <button type="button" data-prompt="Order something spicy and vegetarian under ₹300"> <span aria-hidden="true">🌶️</span> Spicy veg under ₹300</button>
+            <button type="button" data-prompt="Show me Jain-friendly meals arriving in 30 minutes"><span aria-hidden="true">🌿</span> Jain in 30 minutes</button>
+            <button type="button" data-prompt="Find me biryani without peanuts"><span aria-hidden="true">🍚</span> Biryani without peanuts</button>
+          </div>
+        </section>
+        <div id="messages" aria-live="polite" aria-relevant="additions"></div>
+      </div>
+      <form id="chat" class="composer">
+        <label class="sr" for="message">Message Genie</label>
+        <textarea id="message" rows="1" maxlength="1500" placeholder="Ask Genie for something delicious…" required></textarea>
+        <button class="mic" type="button" id="mic" aria-label="Dictate message" title="Dictate message" hidden>🎙</button>
+        <button class="send" id="send" type="submit" aria-label="Send message">↑</button>
+      </form>
+      <p class="status" id="status" role="status"></p>
+    </section>
+    <aside class="side" aria-label="Cart and order tracking">
+      <section class="cart-card">
+        <div class="card-title"><h2>Your cart</h2><span id="count" class="count">0</span></div>
+        <div id="cart"></div>
+        <button type="button" class="review" id="review" disabled>Review order</button>
+      </section>
+      <section class="cart-card tracking" id="tracking" hidden>
+        <div class="card-title"><h2>Delivery</h2></div><div id="order"></div>
+      </section>
+    </aside>
+  </main>
+  <dialog id="account">
+    <form id="account-form">
+      <div class="card-title"><h2 id="account-title">Sign in</h2><button type="button" class="ghost" id="close-dialog" aria-label="Close">×</button></div>
+      <label data-auth>Email<input type="email" id="email" maxlength="254" autocomplete="email"></label>
+      <label data-auth>Password<input type="password" id="password" minlength="10" maxlength="128" autocomplete="current-password"></label>
+      <div id="preferences" hidden>
+        <label>City<select id="city"></select></label>
+        <label>Delivery address<input type="text" id="address" maxlength="350" autocomplete="street-address"></label>
+        <label>Diet<select id="diet"><option value="nonveg">No diet restriction</option><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option></select></label>
+        <label>Allergens<input type="text" id="allergens" placeholder="Peanuts, dairy" maxlength="350"></label>
+        <label>Default budget (₹)<input type="number" id="budget" min="1" max="100000" value="500"></label>
+      </div>
+      <label id="speech-label" hidden><input type="checkbox" id="speech"> Read Genie replies aloud</label>
+      <p id="account-error" role="alert"></p>
+      <button type="submit" id="account-submit" class="review">Sign in</button>
+      <button type="button" id="switch" class="ghost">Create an account</button>
+    </form>
+  </dialog>
+</body>
+</html>
