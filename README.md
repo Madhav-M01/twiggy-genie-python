@@ -41,11 +41,11 @@ The client must display the preview and obtain the user’s approval before call
 | --- | ---: |
 | Task success | 37 / 40 (92.5%) |
 | Constraint violations | 0 |
-| Mean tool calls | 1.48 |
-| Mean latency | 41.59 ms |
+| Mean tool calls | 2.08 |
+| Mean latency | 50.44 ms |
 | Model cost | $0.00 |
 
-The runner uses a fresh database, creates a new profile per case, and drives the streaming chat over HTTP. It fixes the simulation clock at 19:30 IST so both catalogue opening windows are represented. Cases 5, 15, and 29 ask for biryani variants absent from the delivery city. They remain failed expectations, even though Genie safely declines to order. Case 6 refers to an absent restaurant, so its result covers safe refusal. The regression suite separately checks that injected restaurant descriptions are discarded before tools can return them.
+The runner uses a fresh database, creates a new profile per case, and drives the streaming chat over HTTP. It fixes the simulation clock at 19:30 IST so both catalogue opening windows are represented. Cases 5, 15, and 29 ask for biryani variants absent from the delivery city. They remain failed expectations, even though Genie safely declines to order. Case 6 refers to an absent restaurant, so its result covers safe refusal. The 13 regression tests cover unsafe ingredients, injected descriptions, cart edits, user isolation, spending approvals, and browser refresh or retry recovery.
 
 ## Model and hosting
 

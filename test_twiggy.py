@@ -93,6 +93,17 @@ class CheckoutTests(TestCase):
         self.assertEqual(read_json(self.base, "/api/auth/logout", {}, session["token"])[0], 204)
         self.assertEqual(read_json(self.base, "/api/profile", token=session["token"])[0], 401)
 
+    def test_cart_batch_rolls_back_and_untracked_allergens_are_blocked(self):
+        token = self.token(allergens=["peanut oil"])
+        batch = {"action": "add_many", "items": [{"dish_id": "safe"}, {"dish_id": "nut"}]}
+        self.assertEqual(self.tool(token, "add_to_cart", batch)["code"], "ALLERGEN_CONFLICT")
+        self.assertFalse(self.tool(token, "view_cart")["items"])
+        batch["items"][1] = {"dish_id": "mild", "quantity": 2}
+        self.assertEqual(self.tool(token, "add_to_cart", batch)["total"], 750)
+        missing = self.token(allergens=["sesame"])
+        self.assertFalse(self.tool(missing, "search_restaurants")["dishes"])
+        self.assertEqual(self.tool(missing, "add_to_cart", {"dish_id": "safe"})["code"], "ALLERGEN_UNVERIFIED")
+
     def test_confirmation_expires_and_is_consumed_once(self):
         token, other = self.token(), self.token()
         self.tool(token, "add_to_cart", {"dish_id": "safe"})
@@ -134,3 +145,86 @@ class CheckoutTests(TestCase):
         self.assertEqual(cart["items"][0]["dish_id"], "mild")
         self.assertEqual(cart["items"][0]["quantity"], 2)
         self.assertIn("Order placed", self.chat(token, "yes")["reply"])
+
+    def test_checkout_remains_pending_after_read_only_questions(self):
+        token = self.token()
+        self.chat(token, "Order Chilli Paneer")
+        cart = self.chat(token, "Show my cart")
+        self.assertIn("Yes", cart["choices"])
+        estimate = self.chat(token, "How much will that cost?")
+        self.assertIn("₹250", estimate["reply"])
+        self.assertIn("Yes", estimate["choices"])
+        self.assertIn("Order placed", self.chat(token, "yes, please")["reply"])
+
+    def test_chat_negation_multi_item_and_edit_clarification(self):
+        token = self.token(budget=1500)
+        self.chat(token, "Don't add Chilli Paneer, just show it")
+        self.assertFalse(self.tool(token, "view_cart")["items"])
+        self.chat(token, "Add the first one")
+        self.assertEqual(self.tool(token, "view_cart")["items"][0]["quantity"], 1)
+        self.chat(token, "clear my cart")
+        self.chat(token, "Order Chilli Paneer and Paneer Korma")
+        self.assertEqual({line["dish_id"] for line in self.tool(token, "view_cart")["items"]}, {"safe", "mild"})
+        self.assertIn("Which dish", self.chat(token, "Make it two")["reply"])
+        self.chat(token, "Paneer Korma")
+        self.assertEqual({line["dish_id"]: line["quantity"] for line in self.tool(token, "view_cart")["items"]},
+                         {"safe": 1, "mild": 2})
+        self.chat(token, "Clear my cart")
+        self.chat(token, "Order Chilli Paneer and a mystery side")
+        self.assertFalse(self.tool(token, "view_cart")["items"])
+
+    def test_addition_respects_remaining_budget_and_uses_cheaper_match(self):
+        modified = DISHES + [dish("small", "Paneer Korma (Small)", price=100, spice=1) | {"rating": 3.8}]
+        self.base = self.enterContext(running(Catalog(RESTAURANTS, modified), lambda: self.now))
+        token = self.token(budget=400)
+        self.chat(token, "Order Chilli Paneer under 400")
+        self.chat(token, "Add Paneer Korma")
+        cart = self.tool(token, "view_cart")
+        self.assertEqual(cart["total"], 350)
+        self.assertEqual({line["dish_id"] for line in cart["items"]}, {"safe", "small"})
+        preference = self.token(budget=300)
+        self.chat(preference, "Order two Paneer Korma")
+        preview = self.tool(preference, "view_cart")
+        self.assertEqual(preview["total"], 200)
+        self.assertFalse(preview["exceeds_default_budget"])
+
+    def test_chat_does_not_ignore_complex_allergy_or_cancel_question(self):
+        token = self.token()
+        answer = self.chat(token, "Order Chilli Paneer, I'm allergic to peanut and basil")
+        self.assertIn("basil", answer["reply"])
+        self.assertFalse(self.tool(token, "view_cart")["items"])
+        self.chat(token, "Order Chilli Paneer in half an hour")
+        self.chat(token, "yes")
+        self.chat(token, "How do I cancel my order?")
+        self.assertEqual(self.tool(token, "track_order")["status"], "PLACED")
+
+    def test_chat_history_restores_pending_without_exposing_confirmation(self):
+        token, other = self.token(), self.token()
+        self.chat(token, "Order Chilli Paneer")
+        _, history = read_json(self.base, "/api/chat/chat-1", token=token)
+        self.assertEqual(history["choices"], ["Yes", "Not now"])
+        self.assertEqual(history["turns"][0]["message"], "Order Chilli Paneer")
+        self.assertNotIn("confirmation_id", json.dumps(history))
+        _, isolated = read_json(self.base, "/api/chat/chat-1", token=other)
+        self.assertEqual(isolated["turns"], [])
+        self.tool(token, "add_to_cart", {"dish_id": "mild"})
+        _, updated = read_json(self.base, "/api/chat/chat-1", token=token)
+        self.assertEqual(updated["choices"], ["Review my cart"])
+
+    def test_retries_do_not_add_items_or_place_orders_twice(self):
+        token = self.token()
+        payload = {"conversation_id": "retry-test", "turn_id": "add-1", "message": "Order Chilli Paneer"}
+        for _ in range(2):
+            status, response = request(self.base, "/api/chat", payload, token)
+            self.assertEqual(status, 200)
+            self.assertEqual(event_list(response)[-1][0], "done")
+        self.assertEqual(self.tool(token, "view_cart")["items"][0]["quantity"], 1)
+        self.assertEqual(request(self.base, "/api/chat", payload | {"message": "Order Paneer Korma"}, token)[0], 409)
+        approve = payload | {"turn_id": "yes-1", "message": "Yes"}
+        for _ in range(2):
+            status, response = request(self.base, "/api/chat", approve, token)
+            self.assertEqual(status, 200)
+            self.assertIn("Order placed", event_list(response)[-1][1]["reply"])
+        _, history = read_json(self.base, "/api/chat/retry-test", token=token)
+        self.assertEqual(len(history["turns"]), 2)
+        self.assertEqual(len(read_json(self.base, "/api/orders", token=token)[1]["orders"]), 1)

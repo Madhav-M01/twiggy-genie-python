@@ -1,5 +1,6 @@
 """HTTP entry point for the commerce API, MCP, and streaming Genie chat."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from time import monotonic, sleep
@@ -49,6 +50,12 @@ class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(15)
+
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
 
     def log_message(self, message, *args):
         LOGGER.info("%s %s", self.client_address[0], message % args)
@@ -158,21 +165,82 @@ class Handler(BaseHTTPRequestHandler):
         text, chat_id = raw.get("message"), raw.get("conversation_id")
         require(isinstance(text, str) and 0 < len(text.strip()) <= 1500, "INVALID_CHAT", "Provide a message of 1 to 1,500 characters.")
         require(isinstance(chat_id, str) and re.fullmatch(r"[a-zA-Z0-9-]{1,64}", chat_id), "INVALID_CHAT", "Provide a conversation ID.")
+        turn_id = raw.get("turn_id")
+        require(turn_id is None or isinstance(turn_id, str) and re.fullmatch(r"[a-zA-Z0-9-]{1,64}", turn_id),
+                "INVALID_CHAT", "Provide a valid turn ID.")
         with self.server.guard:
             require(user["id"] not in self.server.active_chats, "CHAT_BUSY", "Wait for the current message to finish.", 409)
             self.server.active_chats.add(user["id"])
         try:
-            emit = self.sse()
             commerce = self.server.commerce
-            genie = Genie(commerce, commerce.authenticate(token), commerce.load_chat(user, chat_id), emit)
+            saved = commerce.load_chat(user, chat_id)
+            turns = saved.get("turns", [])
+            previous = next((turn for turn in reversed(turns) if turn_id and turn["id"] == turn_id), None)
+            if previous and previous["message"] != text.strip():
+                raise Problem("TURN_CONFLICT", "That turn ID belongs to a different message.", 409)
+            stream = self.sse()
+            connected = True
+
+            def emit(kind, payload):
+                nonlocal connected
+                if connected:
+                    try:
+                        stream(kind, payload)
+                    except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                        connected = False
+
+            if previous:
+                for payload in previous["activity"]:
+                    emit("tool", payload)
+                emit("cart", commerce.cart(user))
+                if previous.get("order_id"):
+                    emit("order", commerce.track(user, {"order_id": previous["order_id"]}))
+                result = previous["result"].copy()
+                if previous is not turns[-1]:
+                    result["choices"] = []
+                elif "Yes" in result["choices"] and not self.pending_is_current(user, saved.get("dialogue", {})):
+                    result["choices"] = ["Review my cart"]
+                emit("done", result)
+                return
+
+            activity, order_id = [], None
+
+            def record(kind, payload):
+                nonlocal order_id
+                if kind == "tool":
+                    activity.append(payload)
+                elif kind == "order":
+                    order_id = payload["order_id"]
+                emit(kind, payload)
+
+            genie = Genie(commerce, commerce.authenticate(token), saved.get("dialogue", saved), record)
             result = genie.respond(text.strip())
-            commerce.save_chat(user, chat_id, genie.state)
+            turns.append({"id": turn_id, "message": text.strip(), "result": result, "activity": activity, "order_id": order_id})
+            commerce.save_chat(user, chat_id, {"dialogue": genie.state, "turns": turns[-30:]})
             for offset in range(0, len(result["reply"]), 34):
                 emit("delta", {"text": result["reply"][offset:offset + 34]})
             emit("done", result)
         finally:
             with self.server.guard:
                 self.server.active_chats.discard(user["id"])
+
+    def pending_is_current(self, user, state):
+        pending = state.get("pending") or {}
+        if not pending.get("expires_at"):
+            return False
+        commerce = self.server.commerce
+        return (datetime.fromisoformat(pending["expires_at"]).timestamp() > commerce.clock()
+                and pending["revision"] == commerce.cart(user)["revision"])
+
+    def chat_history(self, user, chat_id):
+        saved = self.server.commerce.load_chat(user, chat_id)
+        turns = saved.get("turns", [])
+        history = [{"id": turn["id"], "message": turn["message"], "reply": turn["result"]["reply"],
+                    "activity": turn["activity"]} for turn in turns]
+        choices = turns[-1]["result"]["choices"] if turns else []
+        if "Yes" in choices and not self.pending_is_current(user, saved.get("dialogue", {})):
+            choices = ["Review my cart"]
+        return self.json(200, {"turns": history, "choices": choices})
 
     def order_stream(self, user, token, order_id):
         commerce = self.server.commerce
@@ -236,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, {"profile": commerce.update_profile(user, self.object_body())})
             if (method, path) == ("POST", "/api/chat"):
                 return self.chat(user, token)
+            if method == "GET" and (chat := re.fullmatch(r"/api/chat/([a-zA-Z0-9-]{1,64})", path)):
+                return self.chat_history(user, chat[1])
             if (method, path) == ("GET", "/api/orders"):
                 return self.json(200, {"orders": commerce.orders(user)})
             if tool := API_TOOLS.get((method, path)):

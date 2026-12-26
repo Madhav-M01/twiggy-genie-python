@@ -8,11 +8,13 @@ Preview mints a short-lived random ID and stores its digest with the owner, cart
 
 Genie stores the active ID server-side and only places an order after an affirmative user turn. Above ₹2,000 it asks again and requires another affirmative turn. Third-party MCP clients must obtain and attest to consent through the documented tool arguments.
 
+Cart and ETA questions preserve the active preview when its revision and expiry still match. The browser sends a turn ID with each message. A repeated completed turn replays that response instead of executing its tools again. Recent turns are stored under the authenticated user and restored after a refresh without exposing confirmation IDs.
+
 ## Search and conversation
 
-Listings expose a fixed set of structured fields. The ingestion layer discards restaurant descriptions, which prevents instructions in those fields from reaching Genie or MCP clients. The profile’s diet and allergen rules apply both at discovery and when an item is added or submitted. With any declared allergen, dishes with missing allergen information are excluded.
+Listings expose a fixed set of structured fields. The ingestion layer discards restaurant descriptions, which prevents instructions in those fields from reaching Genie or MCP clients. The profile’s diet and allergen rules apply both at discovery and when an item is added or submitted. With any declared allergen, dishes with missing allergen information are excluded. If the catalogue does not track the requested allergen, Genie declines to verify a dish.
 
-Genie asks one question when the user gives no meaningful ordering constraint or an edit cannot be associated with one cart line. The first prototype used a greedy allergen pattern that could treat a later mention of egg as excluded after “no peanuts.” The current parser consumes an allergen list only while the tokens match the list grammar.
+Genie asks one question when the user gives no meaningful ordering constraint or an edit cannot be associated with one cart line. It retains an unresolved edit so a dish-name or quantity reply can finish it. A multi-dish request is added in one transaction using the money left after existing items. The parser keeps qualifiers such as “chicken” in “chicken biryani” and handles negative instructions without mutating the cart.
 
 ## Delivery
 
