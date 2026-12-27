@@ -4,6 +4,33 @@ Twiggy Genie is a simulated food-delivery service with a Python commerce API, a 
 
 [Live Genie app](https://twiggy-genie-python-production.up.railway.app/) · [Health check](https://twiggy-genie-python-production.up.railway.app/health)
 
+[Architecture diagrams](ARCHITECTURE.md) · [Requirement and file index](#where-each-requirement-lives) · [MCP test-token setup](#get-an-mcp-test-token) · [Evaluation results](#evaluation) · [CI results](https://github.com/Madhav-M01/twiggy-genie-python/actions/runs/52082012066)
+
+## Where each requirement lives
+
+| Brief | Implementation | How to see it |
+| --- | --- | --- |
+| M1 · Sign up, log in, profile, and user isolation | [Account routes](server.py#L260), [profiles and sessions](commerce.py#L83) | Sign up in the [live app](https://twiggy-genie-python-production.up.railway.app/) and open your city in the header to edit delivery preferences. |
+| M2 · Catalogue, menus, cart, ETA, and order simulator | [Seed dataset](data/twiggy_genie_v1), [hours and ETA](catalog.py#L62), [cart rules](commerce.py#L310), [order state](commerce.py#L389) | [Order lifecycle diagram](ARCHITECTURE.md#order-lifecycle) and [MCP tool list](#get-an-mcp-test-token). |
+| M3 · Bearer-authenticated MCP tools and confirmation | [HTTP transport](server.py#L143), [schemas and tool dispatcher](mcp.py), [Inspector check](verify_inspector.py) | [Live MCP endpoint](https://twiggy-genie-python-production.up.railway.app/mcp), [token setup](#get-an-mcp-test-token), and [passing Inspector run](https://github.com/Madhav-M01/twiggy-genie-python/actions/runs/52082012066). |
+| M4 · Genie, clarification, cart edits, and explicit approval | [Genie dialogue](genie.py), [Web interface](public/index.html), [Browser chat and cart](public/app.js) | In the live chat, order a dish, say “make it two,” then review and approve the total. See the [checkout sequence](ARCHITECTURE.md#checkout-sequence). |
+| M5 · Diet, allergens, budget, and prompt-injection guardrails | [Diet and allergen checks](commerce.py#L192), [transactional checkout](commerce.py#L349), [catalogue sanitization](catalog.py#L88), [second approval above ₹2,000](genie.py#L209) | [Guardrail regression tests](test_twiggy.py) exercise blocked items, invalid confirmations, prompt injection, and high-value orders. |
+| M6 · At least 25 supplied end-to-end evaluations | [40 source intents](data/twiggy_genie_v1/intents.json), [evaluation runner](eval_twiggy.py) | [Measured results](#evaluation) and the local command under [Run locally](#run-locally). |
+| Engineering · Deployment, documentation, and tests | [Dockerfile](Dockerfile), [volume startup](container_start.py), [architecture](ARCHITECTURE.md), [GitHub Actions workflow](.github/workflows/verification.yml) | [Live health endpoint](https://twiggy-genie-python-production.up.railway.app/health) and [13 passing regression tests](https://github.com/Madhav-M01/twiggy-genie-python/actions/runs/52082012066). |
+
+### Good-to-have and bonus features
+
+| Feature | Status | Where to find it |
+| --- | --- | --- |
+| G1 · Streaming replies and tool-call trace | Available | Open **Tool activity** below a Genie message. [Browser UI](public/app.js) · [Chat SSE](server.py#L162) |
+| G2 · Preference memory | Last-order reorder | Try “my usual” after a previous order. [Genie dialogue](genie.py#L458) |
+| G3 · Live order updates | Available | Watch the **Delivery** card and chat after checkout. [Order SSE](server.py#L245) |
+| Voice input and output | Browser-dependent | Use the microphone in supported browsers. Enable **Read Genie replies aloud** in delivery preferences. [Browser UI](public/app.js) |
+| Hinglish | Common ordering phrases | Try “veg kuch teekha under ₹300, bina moongfali”. [Intent parsing](genie.py#L40) |
+| Group orders and weather or time-based suggestions | Future scope | — |
+
+The hosted Genie uses the built-in intent parser. The [optional model setup](#model-and-hosting) covers an OpenAI-compatible endpoint for extra intent interpretation. The evaluator’s private test results are pending.
+
 ## Run locally
 
 Use Python 3.11 or newer. No pip packages are needed. The standard library runs the API and SQLite database. Browser JavaScript handles the chat interface.
