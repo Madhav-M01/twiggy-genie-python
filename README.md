@@ -20,7 +20,9 @@ Send this JSON profile to POST /api/eval/token. Each call returns a bearer token
       -H "Content-Type: application/json" \
       -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 
-In an MCP client such as MCP Inspector, use **Streamable HTTP**, set the endpoint to http://localhost:3001/mcp, and supply Authorization: Bearer <token>. On deployment, use the service’s HTTPS origin instead. The endpoint handles legacy initialize and modern server/discover requests. The modern MCP client supplies the protocol and method headers.
+In MCP Inspector, use **Streamable HTTP**, set the endpoint to http://localhost:3001/mcp, and send the bearer token in the Authorization header. For a hosted instance, use its HTTPS origin. The endpoint supports both the legacy initialize handshake and modern server/discover requests.
+
+GitHub Actions runs verify_inspector.py with the official MCP Inspector CLI. The check obtains fresh tokens and verifies discovery, checkout, tracking, invalid confirmations, cross-account use, and replay rejection in both protocol eras.
 
 | Tool | Purpose |
 | --- | --- |
@@ -51,6 +53,6 @@ The runner uses a fresh database, creates a new profile per case, and drives the
 
 Genie’s default intent parser handles English and common Hinglish ordering phrases. For additional interpretation, set GENIE_MODEL_BASE_URL, GENIE_MODEL_API_KEY, and GENIE_MODEL for an OpenAI-compatible endpoint. The model receives user messages and can suggest a dish or cuisine named by the user. It cannot authorize checkout.
 
-The Dockerfile runs one Python service. Mount a persistent volume and set TWIGGY_DB to a path inside the writable mount. Enable HTTPS at the hosting ingress, point its health check at /health, and set TRUST_PROXY=true when the hosting ingress supplies and controls the forwarding headers. Leave ENABLE_EVAL enabled for judging builds so the evaluator can create accounts. It can be set to false for an instance that does not need the endpoint.
+The Dockerfile runs one Python service. Mount a persistent volume at /app/var for the default SQLite database. The container prepares the volume directory during startup and runs the server as the unprivileged Twiggy user. Set the health check to /health and ALLOWED_ORIGINS to the exact public HTTPS origin when routing through a hosted ingress. Leave ENABLE_EVAL enabled for judging builds so the evaluator can create accounts.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the checkout and simulator design.
