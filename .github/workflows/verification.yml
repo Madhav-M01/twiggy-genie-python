@@ -42,8 +42,11 @@ jobs:
           launch() {
             container="$(docker run --rm --detach --publish 127.0.0.1:13001:3001 \
               --mount "type=volume,src=$volume,dst=/app/var,volume-nocopy" twiggy-verification)"
-            curl --fail --silent --show-error --retry 12 --retry-delay 1 --retry-connrefused \
-              http://127.0.0.1:13001/health
+            if ! curl --fail --silent --show-error --max-time 2 --retry 12 --retry-delay 1 \
+              --retry-all-errors http://127.0.0.1:13001/health; then
+              docker logs "$container"
+              return 1
+            fi
             docker exec "$container" grep -E '^Uid:[[:space:]]+10001' /proc/1/status
           }
           launch
