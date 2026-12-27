@@ -2,6 +2,8 @@
 
 Twiggy Genie is a simulated food-delivery service with a Python commerce API, a remote MCP server, and a streaming ordering chat. The provided seed contains 120 restaurants and 3,000 dishes in six Indian cities.
 
+[Live Genie app](https://twiggy-genie-python-production.up.railway.app/) · [Health check](https://twiggy-genie-python-production.up.railway.app/health)
+
 ## Run locally
 
 Use Python 3.11 or newer. No pip packages are needed. The standard library runs the API and SQLite database. Browser JavaScript handles the chat interface.
@@ -20,7 +22,7 @@ Send this JSON profile to POST /api/eval/token. Each call returns a bearer token
       -H "Content-Type: application/json" \
       -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 
-In MCP Inspector, use **Streamable HTTP**, set the endpoint to http://localhost:3001/mcp, and send the bearer token in the Authorization header. For a hosted instance, use its HTTPS origin. The endpoint supports both the legacy initialize handshake and modern server/discover requests.
+In MCP Inspector, use **Streamable HTTP** and send the bearer token in the Authorization header. Use http://localhost:3001/mcp for local testing or https://twiggy-genie-python-production.up.railway.app/mcp for the live app. The test token must come from the same origin as the MCP endpoint. The endpoint supports both the legacy initialize handshake and modern server/discover requests.
 
 GitHub Actions runs verify_inspector.py with the official MCP Inspector CLI. The check obtains fresh tokens and verifies discovery, checkout, tracking, invalid confirmations, cross-account use, and replay rejection in both protocol eras.
 
